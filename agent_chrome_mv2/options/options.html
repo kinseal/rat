@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>C2 Agent Options</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 20px; max-width: 500px; margin: 0 auto; }
+    .form-group { margin-bottom: 16px; }
+    label { display: block; margin-bottom: 6px; font-weight: 500; }
+    input, select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; box-sizing: border-box; }
+    button { padding: 12px 24px; background: #1a73e8; color: white; border: none; border-radius: 4px; font-size: 14px; cursor: pointer; }
+    button:hover { background: #1557b0; }
+    #status { margin-top: 16px; padding: 12px; border-radius: 4px; display: none; }
+    #status.success { background: #e6f4ea; color: #137333; display: block; }
+    #status.error { background: #fce8e6; color: #c5221f; display: block; }
+    .hint { font-size: 12px; color: #666; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <h1>C2 Agent Configuration</h1>
+
+  <div class="form-group">
+    <label for="server">C2 Server URL</label>
+    <input type="text" id="server" placeholder="ws://localhost:8080/ws" />
+    <div class="hint">WebSocket URL of the C2 server (ws:// or wss://)</div>
+  </div>
+
+  <div class="form-group">
+    <label for="token">Auth Token</label>
+    <input type="password" id="token" placeholder="Enter token from server/token.txt" />
+  </div>
+
+  <div class="form-group">
+    <label for="agentId">Agent ID (optional)</label>
+    <input type="text" id="agentId" placeholder="Auto-generated if empty" />
+  </div>
+
+  <button id="save">Save & Connect</button>
+  <button id="disconnect" style="margin-left: 8px; background: #666;">Disconnect</button>
+
+  <div id="status"></div>
+
+  <script src="options.js"></script>
+</body>
+</html>

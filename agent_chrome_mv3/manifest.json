@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "C2 Agent",
+  "version": "1.0.0",
+  "description": "Remote administration agent",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "activeTab",
+    "storage",
+    "clipboardRead",
+    "clipboardWrite",
+    "downloads",
+    "desktopCapture",
+    "offscreen"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "service_worker/background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content_script/content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "offscreen_documents": [
+    {
+      "path": "offscreen/offscreen.html",
+      "reasons": ["DOM_SCRAPING"],
+      "justification": "Maintain persistent WebSocket connection"
+    }
+  ],
+  "options_page": "options/options.html",
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}
