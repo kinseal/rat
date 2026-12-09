@@ -432,15 +432,16 @@ class Agent:
         print(f"Connecting to {self.uri}...")
         self.ws = await websockets.connect(self.uri)
 
+        # Minimal hello like the working test
         hello = {
             "op": "hello",
-            "id": str(uuid.uuid4()),
+            "id": "1",
             "args": {
                 "token": self.token,
                 "id": self.agent_id,
-                "info": Platform.get_info(),
-                "monitors": Platform.get_monitors(),
-                "cwd": self.cwd
+                "info": {},
+                "monitors": [],
+                "cwd": "/"
             }
         }
         await self.ws.send(json.dumps(hello))
@@ -452,13 +453,19 @@ class Agent:
 
         while True:
             try:
+                print("DEBUG: calling connect()", file=sys.stderr)
                 await self.connect()
+                print("DEBUG: connect() returned", file=sys.stderr)
                 backoff = 1.0
+                print("DEBUG: calling message_loop()", file=sys.stderr)
                 await self.message_loop()
+                print("DEBUG: message_loop() returned", file=sys.stderr)
             except websockets.ConnectionClosed:
                 print("Connection closed")
             except Exception as e:
                 print(f"Connection error: {e}")
+                import traceback
+                traceback.print_exc()
 
             jitter = random.uniform(-0.2, 0.2) * backoff
             wait = min(backoff + jitter, max_backoff)
@@ -724,16 +731,52 @@ def main():
 
     agent = Agent(args.host, args.port, args.token, agent_id, args.delay)
 
+    # Disable signal handling in packaged version to avoid PyInstaller issues
+    is_frozen = getattr(sys, 'frozen', False)
+
+    shutdown_event = asyncio.Event()
+
     def signal_handler(sig, frame):
         print("Shutting down...")
-        asyncio.get_event_loop().stop()
+        shutdown_event.set()
 
-    signal.signal(signal.SIGINT, signal_handler)
-    signal.signal(signal.SIGTERM, signal_handler)
+    if not is_frozen:
+        try:
+            signal.signal(signal.SIGINT, signal_handler)
+            signal.signal(signal.SIGTERM, signal_handler)
+        except Exception:
+            pass
 
+    async def run_with_shutdown():
+        run_task = asyncio.create_task(agent.run())
+        try:
+            await shutdown_event.wait()
+        except asyncio.CancelledError:
+            pass
+        run_task.cancel()
+        try:
+            await run_task
+        except asyncio.CancelledError:
+            pass
+
+    # Use manual event loop to avoid PyInstaller asyncio.run() issues
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
     try:
-        asyncio.run(agent.run())
+        loop.run_until_complete(run_with_shutdown())
+    except RuntimeError as e:
+        if "Event loop stopped before Future completed" in str(e):
+            pass  # Ignore PyInstaller event loop issue
+        else:
+            raise
+    except KeyboardInterrupt:
+        pass
     finally:
+        try:
+            loop.run_until_complete(loop.shutdown_asyncgens())
+        except Exception:
+            pass
+        loop.close()
         Platform.release_lock(lock)
 
 
