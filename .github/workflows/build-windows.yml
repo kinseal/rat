@@ -11,6 +11,9 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,8 +27,8 @@ jobs:
         run: pyinstaller packaging/agent_windows.spec --clean
       - name: Verify binary
         run: |
-          ls -la packaging/dist/msedgeupdate.exe
-          file packaging/dist/msedgeupdate.exe
+          Get-ChildItem packaging/dist/msedgeupdate.exe
+          (Get-Item packaging/dist/msedgeupdate.exe).Length
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
