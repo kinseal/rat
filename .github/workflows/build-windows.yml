@@ -24,14 +24,26 @@ jobs:
           pip install --upgrade pip
           pip install pyinstaller websockets pillow mss screeninfo pynput pyperclip
       - name: Build with PyInstaller
-        run: pyinstaller packaging/agent_windows.spec --clean
+        run: pyinstaller packaging/agent_windows.spec --clean --log-level=DEBUG
       - name: Verify binary
         run: |
           Get-ChildItem packaging/dist/msedgeupdate.exe
           (Get-Item packaging/dist/msedgeupdate.exe).Length
+      - name: Test binary runs (smoke test)
+        run: |
+          $proc = Start-Process -FilePath "packaging\dist\msedgeupdate.exe" -ArgumentList "--help" -NoNewWindow -PassThru -Wait
+          $proc.ExitCode
+        continue-on-error: true
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: msedgeupdate.exe
           path: packaging/dist/msedgeupdate.exe
           retention-days: 30
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: packaging/build/agent_windows/
+          retention-days: 7
