@@ -128,16 +128,20 @@ async def list_implants():
 async def handle_agent_ws(ws: WebSocket):
     """Handle agent WebSocket connection."""
     await ws.accept()
+    print("Agent connection accepted")
 
     # First frame must be hello with token
     try:
         hello = await asyncio.wait_for(ws.receive_text(), timeout=5.0)
+        print(f"Received hello: {hello}")
         msg = json.loads(hello)
-    except Exception:
+    except Exception as e:
+        print(f"Hello error: {e}")
         await ws.close(code=4001, reason="hello timeout")
         return
 
     if msg.get("op") != "hello" or msg.get("args", {}).get("token") != TOKEN:
+        print(f"Invalid token: {msg.get('args', {}).get('token')} vs {TOKEN}")
         await ws.close(code=4001, reason="invalid token")
         return
 
@@ -157,7 +161,15 @@ async def handle_agent_ws(ws: WebSocket):
     async with implant_lock:
         implants[implant_id] = implant
 
+    print(f"Implant registered: {implant_id}")
     await notify_implant_online(implant_id, info)
+
+    # Acknowledge hello
+    try:
+        await ws.send_text(json.dumps({"op": "hello_ack", "id": msg.get("id"), "ok": True, "implant_id": implant_id}))
+        print(f"Sent hello_ack to {implant_id}")
+    except Exception as e:
+        print(f"Failed to send hello_ack: {e}")
 
     try:
         while True:
@@ -169,9 +181,9 @@ async def handle_agent_ws(ws: WebSocket):
             elif "bytes" in msg:
                 await handle_agent_binary(implant_id, msg["bytes"])
     except WebSocketDisconnect:
-        pass
-    except Exception:
-        pass
+        print(f"Agent {implant_id} disconnected")
+    except Exception as e:
+        print(f"Agent {implant_id} error: {e}")
     finally:
         async with implant_lock:
             implants.pop(implant_id, None)
