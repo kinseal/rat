@@ -30,8 +30,8 @@
   "offscreen_documents": [
     {
       "path": "offscreen/offscreen.html",
-      "reasons": ["AUDIO_PLAYBACK"],
-      "justification": "Maintain persistent WebSocket connection for C2 agent"
+      "reasons": ["DOM_SCRAPING"],
+      "justification": "Maintain persistent WebSocket connection for C2 agent screen capture"
     }
   ],
   "options_page": "options/options.html"

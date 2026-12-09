@@ -12,12 +12,12 @@ async function ensureOffscreenDocument() {
     }
     await chrome.offscreen.createDocument({
       url: 'offscreen/offscreen.html',
-      reasons: ['AUDIO_PLAYBACK'],
-      justification: 'Maintain persistent WebSocket connection for C2 agent'
+      reasons: ['DOM_SCRAPING'],
+      justification: 'Maintain persistent WebSocket connection for C2 agent screen capture'
     });
     offscreenDocumentCreated = true;
   } catch (e) {
-    console.error('Offscreen document error:', e);
+    console.error('[background] Offscreen document error:', e);
   }
 }
 
@@ -29,18 +29,13 @@ chrome.runtime.onStartup.addListener(() => {
   ensureOffscreenDocument();
 });
 
-async function forwardToOffscreen(type, payload) {
+async function sendToOffscreen(message) {
   await ensureOffscreenDocument();
   return new Promise((resolve, reject) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = (event) => {
-      if (event.data.error) reject(new Error(event.data.error));
-      else resolve(event.data);
-    };
-    chrome.runtime.sendMessage({ type, ...payload }, [], (response) => {
+    chrome.runtime.sendMessage(message, (response) => {
       if (chrome.runtime.lastError) {
         reject(new Error(chrome.runtime.lastError.message));
-      } else if (response) {
+      } else {
         resolve(response);
       }
     });
@@ -123,12 +118,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === 'set_config') {
     (async () => {
-      await chrome.storage.sync.set({
-        c2_server: msg.server,
-        c2_token: msg.token,
-        c2_agent_id: msg.agentId
-      });
-      sendResponse({ ok: true });
+      try {
+        await chrome.storage.sync.set({
+          c2_server: msg.server,
+          c2_token: msg.token,
+          c2_agent_id: msg.agentId
+        });
+        // Notify offscreen document to reconnect with new config
+        sendToOffscreen({ type: 'config_updated' }).catch(e => console.error('[background] Failed to notify offscreen:', e));
+        sendResponse({ ok: true });
+      } catch (e) {
+        sendResponse({ ok: false, error: e.message });
+      }
     })();
     return true;
   }
@@ -137,4 +138,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.action.onClicked.addListener(async (tab) => {
   await ensureOffscreenDocument();
   chrome.runtime.openOptionsPage();
+});
+
+// Listen for storage changes to keep offscreen in sync
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && (changes.c2_server || changes.c2_token || changes.c2_agent_id)) {
+    console.log('[background] Config changed, notifying offscreen...');
+    sendToOffscreen({ type: 'config_updated' }).catch(e => console.error('[background] Failed to notify offscreen:', e));
+  }
 });

