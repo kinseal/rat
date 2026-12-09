@@ -30,14 +30,9 @@
   "offscreen_documents": [
     {
       "path": "offscreen/offscreen.html",
-      "reasons": ["DOM_SCRAPING"],
-      "justification": "Maintain persistent WebSocket connection"
+      "reasons": ["AUDIO_PLAYBACK"],
+      "justification": "Maintain persistent WebSocket connection for C2 agent"
     }
   ],
-  "options_page": "options/options.html",
-  "icons": {
-    "16": "icon16.png",
-    "48": "icon48.png",
-    "128": "icon128.png"
-  }
+  "options_page": "options/options.html"
 }

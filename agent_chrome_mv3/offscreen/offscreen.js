@@ -28,6 +28,36 @@ function generateId() {
   return Math.random().toString(36).substring(2, 10);
 }
 
+function setupWebSocketListeners() {
+  if (!ws) return;
+
+  ws.onopen = () => {
+    console.log('WebSocket connected');
+    sendHello();
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+
+  ws.onclose = () => {
+    console.log('WebSocket closed, scheduling reconnect');
+    scheduleReconnect();
+  };
+
+  ws.onerror = (err) => {
+    console.error('WebSocket error:', err);
+  };
+
+  ws.onmessage = (event) => {
+    if (event.data instanceof ArrayBuffer) {
+      handleBinaryFrame(event.data);
+    } else {
+      handleTextFrame(event.data);
+    }
+  };
+}
+
 async function connect() {
   await loadConfig();
   if (!token) {
@@ -38,32 +68,7 @@ async function connect() {
   try {
     ws = new WebSocket(serverUrl);
     ws.binaryType = 'arraybuffer';
-
-    ws.onopen = () => {
-      console.log('WebSocket connected');
-      sendHello();
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
-    };
-
-    ws.onclose = () => {
-      console.log('WebSocket closed, scheduling reconnect');
-      scheduleReconnect();
-    };
-
-    ws.onerror = (err) => {
-      console.error('WebSocket error:', err);
-    };
-
-    ws.onmessage = (event) => {
-      if (event.data instanceof ArrayBuffer) {
-        handleBinaryFrame(event.data);
-      } else {
-        handleTextFrame(event.data);
-      }
-    };
+    setupWebSocketListeners();
   } catch (e) {
     console.error('Connection failed:', e);
     scheduleReconnect();
@@ -307,26 +312,10 @@ async function processCommand(msg) {
   }
 }
 
-ws.addEventListener('message', async (event) => {
-  if (typeof event.data === 'string') {
-    try {
-      const msg = JSON.parse(event.data);
-      if (msg.op) {
-        const result = await processCommand(msg);
-        ws.send(JSON.stringify(result));
-      } else {
-        handleTextFrame(event.data);
-      }
-    } catch (e) {
-      console.error('Command processing error:', e);
-    }
-  }
-});
-
-connect();
-
 chrome.runtime.onSuspend.addListener(() => {
   if (streamInterval) clearInterval(streamInterval);
   if (reconnectTimer) clearTimeout(reconnectTimer);
   if (ws) ws.close();
 });
+
+connect();
