@@ -1,7 +1,7 @@
 # VERIFY.md — Gate 7 Verification Matrix
 
 **Date:** 2026-12-09
-**Commit:** $(git rev-parse HEAD)
+**Commit:** 44f8a4f
 **Tester:** kingseal on Linux 7.0.0-linuxlite (x86_64)
 
 ---
